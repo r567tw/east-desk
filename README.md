@@ -18,6 +18,15 @@ East Desk 是獨立的 Vue 3 前端，使用 Vue Router 和 SFC。用 East 帳�
 
 `VITE_*` 變數可能進入公開的前端建置產物，請只放公開設定。將 East Desk 放在專用的網站來源，同來源的其他頁面也可能讀取這個分頁儲存的 JWT。
 
+### GitHub Pages
+
+1. 在儲存庫的 **Settings → Pages** 將 **Source** 設為 **GitHub Actions**。
+2. 在 **Settings → Secrets and variables → Actions → Variables** 新增 `VITE_EAST_API_BASE`，值為 East 的公開 HTTPS API 網址，例如 `https://east.example.com/api`。這個網址會包含在公開的建置產物中。
+3. 在 East 的 CORS 設定允許 Pages 網站的來源（預設為 `https://r567tw.github.io`）及 `Authorization`、`Content-Type` 請求標頭。
+4. 推送至 `main` 後會部署，也可在 **Actions → Deploy East Desk to GitHub Pages** 手動執行。
+
+Pages 使用雜湊路由，例如 `/east-desk/#/weather`，因此重新整理頁面時仍會載入應用程式。
+
 ## 公開資料
 
 天氣頁直接呼叫 [Open-Meteo Forecast API](https://open-meteo.com/en/docs)，可在登入前使用。城市選單使用預設座標，API 請求只傳天氣查詢參數。
