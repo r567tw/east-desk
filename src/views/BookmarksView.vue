@@ -36,11 +36,6 @@ function destination(value, protocols = ['http:', 'https:']) {
   }
 }
 
-function shortLink(code) {
-  if (!shortBase || shortBase.search || shortBase.hash || typeof code !== 'string' || !code || code === '.' || code === '..') return null
-  return shortBase.href.replace(/\/+$/, '') + '/' + encodeURIComponent(code)
-}
-
 onMounted(() => loadPage())
 </script>
 
@@ -74,10 +69,6 @@ onMounted(() => loadPage())
               <template v-else>永久有效</template>
             </span>
           </div>
-          <a v-if="shortLink(item.short)" class="secondary short-link" :href="shortLink(item.short)" target="_blank" rel="noopener noreferrer">
-            {{ item.short }}
-          </a>
-          <span v-else class="muted">{{ item.short }}</span>
         </li>
       </ul>
 
