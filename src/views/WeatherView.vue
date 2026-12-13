@@ -2,15 +2,20 @@
 import { ref, watch } from 'vue'
 import { fetchWeather, weatherCities, weatherLabel } from '../services/weather.js'
 
-const city = ref(weatherCities[0])
+const DEFAULT_WEATHER_CITY = '高雄'
+
+const city = ref(weatherCities.find((location) => location.name === DEFAULT_WEATHER_CITY) ?? weatherCities[0])
 const forecast = ref(null)
 const loading = ref(false)
 const error = ref(false)
 const retry = ref(0)
+const locating = ref(false)
+const locationError = ref('')
 
 const dateFormat = new Intl.DateTimeFormat('zh-TW', {
-  month: 'numeric', day: 'numeric', weekday: 'short', timeZone: 'Asia/Taipei',
+  month: 'numeric', day: 'numeric', timeZone: 'Asia/Taipei',
 })
+const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 
 watch([city, retry], async ([location], _, onCleanup) => {
   const controller = new AbortController()
@@ -38,7 +43,59 @@ function reading(value, unit) {
 }
 
 function formatDate(date) {
-  return dateFormat.format(new Date(date + 'T00:00:00+08:00'))
+  const value = new Date(date + 'T00:00:00+08:00')
+  const weekday = new Date(date + 'T00:00:00Z').getUTCDay()
+  return `${dateFormat.format(value)}（${weekdays[weekday]}）`
+}
+
+function distanceInDegrees(latitude, longitude, location) {
+  const latitudeRadians = latitude * Math.PI / 180
+  const longitudeRadians = longitude * Math.PI / 180
+  const locationLatitudeRadians = location.latitude * Math.PI / 180
+  const locationLongitudeRadians = location.longitude * Math.PI / 180
+  const latitudeDistance = locationLatitudeRadians - latitudeRadians
+  const longitudeDistance = locationLongitudeRadians - longitudeRadians
+
+  return (
+    Math.sin(latitudeDistance / 2) ** 2 +
+    Math.cos(latitudeRadians) * Math.cos(locationLatitudeRadians) *
+    Math.sin(longitudeDistance / 2) ** 2
+  )
+}
+
+function locateCity() {
+  if (!navigator.geolocation) {
+    locationError.value = '此瀏覽器不支援定位'
+    return
+  }
+
+  locating.value = true
+  locationError.value = ''
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      const nearestCity = weatherCities.reduce((nearest, location) => {
+        const distance = distanceInDegrees(
+          position.coords.latitude,
+          position.coords.longitude,
+          location,
+        )
+        return distance < nearest.distance ? { location, distance } : nearest
+      }, { location: weatherCities[0], distance: Infinity })
+
+      city.value = nearestCity.location
+      locating.value = false
+    },
+    (positionError) => {
+      const messages = {
+        1: '請允許瀏覽器取得定位',
+        2: '目前無法取得定位',
+        3: '定位逾時',
+      }
+      locationError.value = messages[positionError.code] ?? '定位失敗'
+      locating.value = false
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
+  )
 }
 </script>
 
@@ -46,13 +103,19 @@ function formatDate(date) {
   <section class="weather">
     <div class="weather-heading">
       <h1>天氣</h1>
-      <label>城市
-        <select v-model="city">
-          <option v-for="location in weatherCities" :key="location.name" :value="location">
-            {{ location.name }}
-          </option>
-        </select>
-      </label>
+      <div class="city-picker">
+        <label>城市
+          <select v-model="city">
+            <option v-for="location in weatherCities" :key="location.name" :value="location">
+              {{ location.name }}
+            </option>
+          </select>
+        </label>
+        <button class="secondary locate-button" type="button" :disabled="locating" @click="locateCity">
+          {{ locating ? '定位中…' : '使用目前位置' }}
+        </button>
+        <p v-if="locationError" class="location-error" role="alert">{{ locationError }}</p>
+      </div>
     </div>
 
     <p v-if="loading" class="card weather-state muted" role="status">正在載入{{ city.name }}的天氣…</p>
@@ -64,11 +127,12 @@ function formatDate(date) {
     <template v-else-if="forecast">
       <section class="card current" aria-label="目前天氣">
         <div>
-          <h2>{{ city.name }}</h2>
+          <h2>{{ city.name }} <span class="today-label">今天</span></h2>
           <p class="temperature">{{ reading(forecast.current.temperature_2m, '°C') }}</p>
           <p class="condition">{{ weatherLabel(forecast.current.weather_code) }}</p>
         </div>
         <dl>
+          <div><dt>降雨機率</dt><dd>{{ reading(forecast.todayRain, '%') }}</dd></div>
           <div><dt>體感溫度</dt><dd>{{ reading(forecast.current.apparent_temperature, '°C') }}</dd></div>
           <div><dt>相對濕度</dt><dd>{{ reading(forecast.current.relative_humidity_2m, '%') }}</dd></div>
         </dl>
@@ -77,7 +141,7 @@ function formatDate(date) {
       <section class="card forecast">
         <h2>五日預報</h2>
         <ul>
-          <li v-for="day in forecast.days" :key="day.date">
+          <li v-for="day in forecast.days.slice(1, 6)" :key="day.date">
             <time :datetime="day.date">{{ formatDate(day.date) }}</time>
             <span>{{ day.condition }}</span>
             <span class="forecast-metrics">
@@ -98,9 +162,13 @@ function formatDate(date) {
 .weather-heading, .current { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
 .weather-heading { margin-bottom: .4rem; }
 .weather-heading label { display: flex; align-items: center; gap: .55rem; }
+.city-picker { display: grid; grid-template-columns: auto auto; align-items: center; gap: .45rem .55rem; }
+.locate-button { white-space: nowrap; }
+.location-error { grid-column: 1 / -1; margin: 0; color: #a23b32; font-size: .85rem; text-align: right; }
 select { padding: .55rem .75rem; border: 1px solid #a9b8ae; border-radius: .55rem; color: inherit; background: white; font: inherit; }
 .current { padding: clamp(1rem, 4vw, 1.75rem); background: #e9f2e9; }
 .current h2, .forecast h2 { margin: 0; font-size: 1.125rem; }
+.today-label { display: inline-block; margin-left: .35rem; padding: .15rem .45rem; border-radius: 999px; background: #c7dfc7; color: #24583d; font-size: .75rem; vertical-align: middle; }
 .temperature { margin: .25rem 0; font-size: clamp(2.35rem, 8vw, 3.5rem); font-weight: 700; line-height: 1.05; }
 .condition { margin: .4rem 0 0; }
 .current dl { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0; }

@@ -1,9 +1,11 @@
 export const weatherCities = [
-  { name: '臺北', latitude: 25.04, longitude: 121.57 },
+  { name: '台北', latitude: 25.04, longitude: 121.57 },
+  { name: '桃園', latitude: 24.9937, longitude: 121.3010 },
   { name: '新竹', latitude: 24.8, longitude: 120.97 },
-  { name: '臺中', latitude: 24.15, longitude: 120.67 },
-  { name: '臺南', latitude: 22.99, longitude: 120.21 },
+  { name: '台中', latitude: 24.15, longitude: 120.67 },
+  { name: '台南', latitude: 22.99, longitude: 120.21 },
   { name: '高雄', latitude: 22.63, longitude: 120.30 },
+  { name: '台東', latitude: 22.7583, longitude: 121.1444 },
   { name: '花蓮', latitude: 23.99, longitude: 121.61 },
 ]
 
@@ -29,7 +31,7 @@ export async function fetchWeather(city, signal) {
     timezone: 'Asia/Taipei',
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
-    forecast_days: 5,
+    forecast_days: 6,
   })
 
   const response = await fetch(url, { signal, credentials: 'omit' })
@@ -38,14 +40,30 @@ export async function fetchWeather(city, signal) {
   const { current, daily } = await response.json()
   if (!current || !daily?.time?.length) throw new Error('天氣服務回傳的資料不完整。')
 
+  const todayParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const todayValues = Object.fromEntries(todayParts.map(({ type, value }) => [type, value]))
+  const today = `${todayValues.year}-${todayValues.month}-${todayValues.day}`
+  const startIndex = daily.time.findIndex((date) => date >= today)
+  const firstDayIndex = startIndex === -1 ? 0 : startIndex
+  const forecastDates = daily.time.slice(firstDayIndex, firstDayIndex + 6)
+
   return {
     current,
-    days: daily.time.map((date, index) => ({
-      date,
-      condition: weatherLabel(daily.weather_code?.[index]),
-      high: daily.temperature_2m_max?.[index],
-      low: daily.temperature_2m_min?.[index],
-      rain: daily.precipitation_probability_max?.[index],
-    })),
+    todayRain: daily.precipitation_probability_max?.[firstDayIndex],
+    days: forecastDates.map((date, index) => {
+      const sourceIndex = firstDayIndex + index
+      return {
+        date,
+        condition: weatherLabel(daily.weather_code?.[sourceIndex]),
+        high: daily.temperature_2m_max?.[sourceIndex],
+        low: daily.temperature_2m_min?.[sourceIndex],
+        rain: daily.precipitation_probability_max?.[sourceIndex],
+      }
+    }),
   }
 }
